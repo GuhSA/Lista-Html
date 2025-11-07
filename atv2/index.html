@@ -1,0 +1,248 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Prática JS — To-Do com LocalStorage</title>
+    <style>
+        :root {font-family: system-ui, Arial, sans-serif;}
+        body {max-width: 720px; margin: 32px auto; padding: 0 16px;}
+        h1 {margin: 0 0 8px;}
+        .app {background: #f8f8f8; border: 1px solid #e5e5e5; border-radius: 12px; padding: 16px;}
+        .row {display: flex; gap: 8px;}
+        input[type="text"] {flex: 1; padding: 10px 12px; border-radius: 8px; border: 1px solid #ccc;}
+        button {padding: 10px 14px; border-radius: 8px; border: 1px solid #bbb; background: #fff; cursor:pointer;}
+        button:hover{ background: #f0f0f0;}
+        ul {list-style: none; padding: 0; margin: 16px 0 0;}
+        li {display: flex; justify-content: space-between; align-items: center; gap: 8px;
+        padding: 10px 12px; border: 1px solid #ddd; border-radius: 10px; background: #fff; margin-bottom:
+        8px; }
+ .texto { flex: 1; }
+ .done .texto { text-decoration: line-through; color: #666; }
+ .botoes { display: flex; gap: 6px; }
+ .contagem { margin-top: 8px; color: #555; font-size: 14px; }
+ .vazio { text-align: center; color: #777; padding: 12px; }
+ .filtros { display: flex; gap: 8px; margin-top: 8px; }
+ .filtros button[aria-pressed="true"] { background: #222; color: #fff; }
+ 
+ </style>
+</head>
+<body>
+ <h1>✅ Prática JavaScript: To-Do com LocalStorage</h1>
+ <p>Exercício: adicione, conclua, edite e remova tarefas. Os dados ficam salvos no navegador.</p>
+ <div class="app" id="app">
+ <!-- Linha de entrada + botão -->
+ <div class="row" role="form" aria-label="Adicionar tarefa">
+ <input id="campo" type="text" placeholder="Digite uma nova tarefa e pressione Enter ou clique em
+Adicionar" />
+ <button id="adicionar" type="button">Adicionar</button>
+ </div>
+ <!-- Botões de filtro -->
+ <div class="filtros" role="group" aria-label="Filtros">
+ <button data-filtro="todas" aria-pressed="true">Todas</button>
+ <button data-filtro="abertas" aria-pressed="false">Abertas</button>
+ <button data-filtro="concluidas" aria-pressed="false">Concluídas</button>
+ <button id="limparConcluidas" title="Remove todas as tarefas concluídas">Limpar
+concluídas</button>
+ </div>
+ <!-- Lista de tarefas (preenchida via JS) -->
+ <ul id="lista" aria-live="polite"></ul>
+ <div class="vazio" id="vazio" hidden>Nenhuma tarefa por aqui…</div>
+ <!-- Rodapé com contagem -->
+ <div class="contagem" id="contagem"></div>
+ </div>
+ <!--
+ O script vem no final do body e com "defer" implícito (por estar após o HTML),
+ garantindo que o DOM exista quando o JS rodar.
+ -->
+ <script>
+ // ==============================
+ // 1) Seleção de elementos do DOM
+ // ==============================
+ const campo = document.querySelector('#campo'); // input de texto
+ const btnAdicionar = document.querySelector('#adicionar'); // botão "Adicionar"
+ const lista = document.querySelector('#lista'); // <ul> onde as tarefas aparecem
+ const vazio = document.querySelector('#vazio'); // mensagem "vazio"
+ const contagem = document.querySelector('#contagem'); // rodapé com total
+ const filtros = document.querySelectorAll('.filtros button');// botões de filtro
+ const btnLimparConcluidas = document.querySelector('#limparConcluidas');
+ // ====================================
+ // 2) Estados e persistência (LocalStorage)
+ // ====================================
+ // Usamos uma "chave" no localStorage para guardar/restaurar as tarefas.
+ const CHAVE = 'tarefas-v1';
+ // Estado principal: array de objetos { id:number, texto:string, done:boolean }
+ let tarefas = carregarDoStorage();
+ // Estado do filtro atual: 'todas' | 'abertas' | 'concluidas'
+ let filtroAtual = 'todas';
+ // ======================
+ // 3) Funções utilitárias
+ // ======================
+ // Gera ID simples incremental. Em app real, use UUID.
+ function gerarId() {
+ // Pega o maior id atual e soma 1; se não houver, começa em 1.
+ return tarefas.reduce((max, t) => Math.max(max, t.id), 0) + 1;
+ }
+ // Lê JSON do localStorage; se não existir, retorna array vazio.
+ function carregarDoStorage() {
+ try {
+ const bruto = localStorage.getItem(CHAVE);
+ return bruto ? JSON.parse(bruto) : [];
+ } catch (e) {
+ console.warn('Falha ao ler do storage:', e);
+ return [];
+ }
+ }
+ // Salva o array de tarefas no localStorage (como JSON).
+ function salvarNoStorage() {
+ localStorage.setItem(CHAVE, JSON.stringify(tarefas));
+ }
+ // Retorna tarefas conforme o filtro atual (não muta o array original).
+ function filtrarTarefas() {
+ switch (filtroAtual) {
+ case 'abertas': return tarefas.filter(t => !t.done);
+ case 'concluidas': return tarefas.filter(t => t.done);
+ default: return tarefas;
+ }
+ }
+ // Atualiza o texto da contagem no rodapé.
+ function atualizarContagem() {
+ const abertas = tarefas.filter(t => !t.done).length;
+ const concluidas = tarefas.length - abertas;
+ contagem.textContent = `Total: ${tarefas.length} · Abertas: ${abertas} · Concluídas: ${concluidas}`;
+ }
+ // Marca visualmente qual filtro está ativo (aria-pressed = true/false)
+ function atualizarEstadoFiltros() {
+ filtros.forEach(btn => {
+ btn.setAttribute('aria-pressed', String(btn.dataset.filtro === filtroAtual));
+ });
+ }
+ // ====================================
+ // 4) Renderização (desenha a lista no DOM)
+ // ====================================
+ function render() {
+ // Limpa a lista antes de redesenhar
+ lista.innerHTML = '';
+ const visiveis = filtrarTarefas();
+ // Mostra/oculta mensagem "vazio"
+ vazio.hidden = visiveis.length !== 0;
+ // Para cada tarefa visível, criamos um <li> com botões e eventos
+ visiveis.forEach(tarefa => {
+ const li = document.createElement('li');
+ if (tarefa.done) li.classList.add('done');
+ // Checkbox: marca/desmarca "concluída"
+ const check = document.createElement('input');
+ check.type = 'checkbox';
+ check.checked = tarefa.done;
+ check.ariaLabel = 'Concluir tarefa';
+ check.addEventListener('change', () => {
+ tarefa.done = check.checked;
+ salvarNoStorage();
+ render(); // re-render para atualizar classe .done e contagem
+ });
+ // Texto da tarefa (como <span>)
+ const span = document.createElement('span');
+ span.className = 'texto';
+ span.textContent = tarefa.texto;
+ span.title = 'Clique duas vezes para editar';
+ // Edição inline ao dar duplo clique no texto
+ span.addEventListener('dblclick', () => {
+ // Substitui o span por um input temporário
+ const inputEdit = document.createElement('input');
+ inputEdit.type = 'text';
+ inputEdit.value = tarefa.texto;
+ inputEdit.size = Math.max(10, tarefa.texto.length);
+ // Ao sair do campo ou pressionar Enter, salva
+ const confirmar = () => {
+ const novo = inputEdit.value.trim();
+ tarefa.texto = novo || tarefa.texto; // evita vazio
+ salvarNoStorage();
+ render();
+ };
+ inputEdit.addEventListener('blur', confirmar);
+ inputEdit.addEventListener('keydown', (e) => {
+ if (e.key === 'Enter') confirmar();
+ if (e.key === 'Escape') render(); // cancela edição
+ });
+ li.replaceChild(inputEdit, span);
+ inputEdit.focus();
+ // Coloca o cursor no fim
+ inputEdit.selectionStart = inputEdit.selectionEnd = inputEdit.value.length;
+ });
+ // Botões de ação (excluir)
+ const botoes = document.createElement('div');
+ botoes.className = 'botoes';
+ const btnExcluir = document.createElement('button');
+ btnExcluir.type = 'button';
+ btnExcluir.textContent = 'Excluir';
+ btnExcluir.title = 'Remover esta tarefa';
+ btnExcluir.addEventListener('click', () => {
+ // Remove do array pelo id (imutabilidade simples via filter)
+ tarefas = tarefas.filter(t => t.id !== tarefa.id);
+ salvarNoStorage();
+ render();
+ });
+ botoes.appendChild(btnExcluir);
+ // Monta a estrutura do <li>
+ li.appendChild(check);
+ li.appendChild(span);
+ li.appendChild(botoes);
+ // Insere o <li> na lista
+ lista.appendChild(li);
+ });
+ // Atualiza contagem e estado visual dos filtros
+ atualizarContagem();
+ atualizarEstadoFiltros();
+ }
+ // ===========================================
+ // 5) Manipuladores de eventos (interatividade)
+ // ===========================================
+ // Adiciona uma nova tarefa a partir do valor do input
+ function adicionarTarefa() {
+ const texto = campo.value.trim();
+ // Validação simples: ignora vazio
+ if (!texto) {
+ campo.focus();
+ return;
+ }
+ // Cria o objeto de tarefa; done começa como false (aberta)
+ const nova = { id: gerarId(), texto, done: false };
+ // Atualiza estado (imutável: nova referência)
+ tarefas = [...tarefas, nova];
+ // Persiste e re-renderiza
+ salvarNoStorage();
+ render();
+ // Limpa e foca o input para a próxima
+ campo.value = '';
+ campo.focus();
+ }
+ // Clique no botão "Adicionar"
+ btnAdicionar.addEventListener('click', adicionarTarefa);
+ // Pressionar Enter no campo também adiciona
+ campo.addEventListener('keydown', (e) => {
+ if (e.key === 'Enter') adicionarTarefa();
+ });
+ // Clique nos filtros altera filtroAtual e re-renderiza
+ filtros.forEach(btn => {
+ btn.addEventListener('click', () => {
+ filtroAtual = btn.dataset.filtro; // 'todas' | 'abertas' | 'concluidas'
+ render();
+ });
+ });
+ // Remove todas as tarefas concluídas
+ btnLimparConcluidas.addEventListener('click', () => {
+ const tinhaConcluidas = tarefas.some(t => t.done);
+ if (!tinhaConcluidas) return;
+ // Mantém apenas as não concluídas
+ tarefas = tarefas.filter(t => !t.done);
+ salvarNoStorage();
+ render();
+ });
+ // ============================
+ // 6) Inicialização da aplicação
+ // ============================
+ render(); // desenha a UI inicial com base no que veio do localStorage
+ </script>
+</body>
+</html>
+
